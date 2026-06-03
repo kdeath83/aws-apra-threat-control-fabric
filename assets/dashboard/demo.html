@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>APRA Threat Control Fabric — Executive Dashboard (Demo)</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #0a0f1e;
+    color: #e2e8f0;
+    min-height: 100vh;
+  }
+  .header {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    border-bottom: 1px solid #334155;
+    padding: 24px 32px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .header h1 { font-size: 22px; font-weight: 600; color: #f8fafc; }
+  .header .subtitle { font-size: 13px; color: #94a3b8; margin-top: 4px; }
+  .header .badge {
+    background: #10b981;
+    color: #064e3b;
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+  .container { max-width: 1400px; margin: 0 auto; padding: 32px; }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 20px;
+    margin-bottom: 32px;
+  }
+  .kpi-card {
+    background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 24px;
+    transition: transform 0.2s, box-shadow 0.2s;
+  }
+  .kpi-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+  }
+  .kpi-label { font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+  .kpi-value { font-size: 32px; font-weight: 700; color: #f8fafc; margin-bottom: 4px; }
+  .kpi-delta { font-size: 13px; font-weight: 500; }
+  .kpi-delta.up { color: #10b981; }
+  .kpi-delta.down { color: #ef4444; }
+  .kpi-delta.neutral { color: #94a3b8; }
+  .section {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 24px;
+  }
+  .section-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: #f8fafc;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .section-title .icon {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #3b82f6;
+  }
+  .two-col { display: grid; grid-template-columns: 2fr 1fr; gap: 24px; }
+  .three-col { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; padding: 12px; font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #334155; }
+  td { padding: 12px; font-size: 13px; color: #e2e8f0; border-bottom: 1px solid #334155; }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+  .severity { display: inline-block; padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; }
+  .severity-critical { background: #7f1d1d; color: #fca5a5; }
+  .severity-high { background: #7c2d12; color: #fdba74; }
+  .severity-medium { background: #713f12; color: #fde047; }
+  .severity-low { background: #1e3a5f; color: #93c5fd; }
+  .status { display: inline-block; padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+  .status-compliant { background: #064e3b; color: #6ee7b7; }
+  .status-non-compliant { background: #7c2d12; color: #fdba74; }
+  .progress-bar { background: #334155; border-radius: 4px; height: 8px; overflow: hidden; }
+  .progress-bar .fill { height: 100%; border-radius: 4px; transition: width 0.5s; }
+  .progress-bar .fill.green { background: #10b981; }
+  .progress-bar .fill.red { background: #ef4444; }
+  .progress-bar .fill.yellow { background: #f59e0b; }
+  .risk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+  .risk-item {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .risk-item .technique-id { font-size: 11px; color: #94a3b8; font-family: monospace; }
+  .risk-item .technique-name { font-size: 13px; color: #f8fafc; font-weight: 500; }
+  .risk-item .mitigated { font-size: 11px; color: #10b981; }
+  .risk-item .unmitigated { font-size: 11px; color: #ef4444; }
+  .gauge { display: flex; align-items: center; justify-content: center; flex-direction: column; }
+  .gauge-ring {
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    border: 8px solid #334155;
+    border-top-color: #10b981;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+    font-weight: 700;
+    color: #f8fafc;
+  }
+  .gauge-label { font-size: 12px; color: #94a3b8; margin-top: 8px; }
+  .footer {
+    text-align: center;
+    padding: 24px;
+    font-size: 11px;
+    color: #64748b;
+    border-top: 1px solid #334155;
+  }
+  @media (max-width: 900px) {
+    .two-col, .three-col { grid-template-columns: 1fr; }
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>APRA Threat Control Fabric</h1>
+    <div class="subtitle">Executive Dashboard — APRA CPS 234/230 Compliance Overview</div>
+  </div>
+  <div class="badge">Live</div>
+</div>
+
+<div class="container">
+
+  <!-- KPI Cards -->
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">Compliance Score</div>
+      <div class="kpi-value">87%</div>
+      <div class="kpi-delta up">↑ 3.2% from last month</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Risk Score</div>
+      <div class="kpi-value">42</div>
+      <div class="kpi-delta down">↓ 8 points from last month</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Active Findings</div>
+      <div class="kpi-value">12</div>
+      <div class="kpi-delta down">↑ 2 new this week</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Controls Passed</div>
+      <div class="kpi-value">156</div>
+      <div class="kpi-delta up">99.4% pass rate</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">APRA Controls</div>
+      <div class="kpi-value">24</div>
+      <div class="kpi-delta neutral">Full coverage</div>
+    </div>
+  </div>
+
+  <!-- Two Column: APRA Compliance + Risk Gauge -->
+  <div class="two-col">
+    <div class="section">
+      <div class="section-title"><div class="icon"></div>APRA Control Compliance</div>
+      <table>
+        <thead>
+          <tr><th>Control</th><th>Techniques</th><th>Status</th><th>Coverage</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>CPS 234.24 — Audit Logging</td>
+            <td>2</td>
+            <td><span class="status status-compliant">Compliant</span></td>
+            <td><div class="progress-bar"><div class="fill green" style="width: 100%"></div></div></td>
+          </tr>
+          <tr>
+            <td>CPS 234.27 — Monitoring</td>
+            <td>4</td>
+            <td><span class="status status-compliant">Compliant</span></td>
+            <td><div class="progress-bar"><div class="fill green" style="width: 100%"></div></div></td>
+          </tr>
+          <tr>
+            <td>CPS 234.29 — Data Protection</td>
+            <td>3</td>
+            <td><span class="status status-non-compliant">Non-Compliant</span></td>
+            <td><div class="progress-bar"><div class="fill red" style="width: 67%"></div></div></td>
+          </tr>
+          <tr>
+            <td>CPS 234.30 — Control Testing</td>
+            <td>2</td>
+            <td><span class="status status-compliant">Compliant</span></td>
+            <td><div class="progress-bar"><div class="fill green" style="width: 100%"></div></div></td>
+          </tr>
+          <tr>
+            <td>CPS 234.32 — Incident Response</td>
+            <td>3</td>
+            <td><span class="status status-compliant">Compliant</span></td>
+            <td><div class="progress-bar"><div class="fill green" style="width: 100%"></div></div></td>
+          </tr>
+          <tr>
+            <td>CPS 230.16 — Third-Party Risk</td>
+            <td>1</td>
+            <td><span class="status status-non-compliant">Non-Compliant</span></td>
+            <td><div class="progress-bar"><div class="fill yellow" style="width: 50%"></div></div></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><div class="icon"></div>Risk Overview</div>
+      <div style="display: flex; flex-direction: column; gap: 24px; align-items: center;">
+        <div class="gauge">
+          <div class="gauge-ring" style="border-top-color: #f59e0b;">42</div>
+          <div class="gauge-label">Risk Score (Medium)</div>
+        </div>
+        <div style="width: 100%;">
+          <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+            <span style="font-size: 12px; color: #94a3b8;">Critical</span>
+            <span style="font-size: 12px; color: #fca5a5; font-weight: 600;">2</span>
+          </div>
+          <div class="progress-bar"><div class="fill red" style="width: 15%"></div></div>
+          <div style="display: flex; justify-content: space-between; margin: 12px 0 8px;">
+            <span style="font-size: 12px; color: #94a3b8;">High</span>
+            <span style="font-size: 12px; color: #fdba74; font-weight: 600;">4</span>
+          </div>
+          <div class="progress-bar"><div class="fill yellow" style="width: 35%"></div></div>
+          <div style="display: flex; justify-content: space-between; margin: 12px 0 8px;">
+            <span style="font-size: 12px; color: #94a3b8;">Medium</span>
+            <span style="font-size: 12px; color: #fde047; font-weight: 600;">3</span>
+          </div>
+          <div class="progress-bar"><div class="fill" style="width: 25%; background: #eab308;"></div></div>
+          <div style="display: flex; justify-content: space-between; margin: 12px 0 8px;">
+            <span style="font-size: 12px; color: #94a3b8;">Low</span>
+            <span style="font-size: 12px; color: #93c5fd; font-weight: 600;">3</span>
+          </div>
+          <div class="progress-bar"><div class="fill" style="width: 25%; background: #3b82f6;"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Three Column: Findings, Techniques, Tests -->
+  <div class="three-col">
+    <div class="section">
+      <div class="section-title"><div class="icon"></div>Active Findings</div>
+      <table>
+        <thead>
+          <tr><th>ID</th><th>Severity</th><th>Resource</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="font-family: monospace; font-size: 11px;">T1530.A001</td>
+            <td><span class="severity severity-high">High</span></td>
+            <td>s3://prod-data-bucket</td>
+          </tr>
+          <tr>
+            <td style="font-family: monospace; font-size: 11px;">T1098.001</td>
+            <td><span class="severity severity-high">High</span></td>
+            <td>iam::compromised-user</td>
+          </tr>
+          <tr>
+            <td style="font-family: monospace; font-size: 11px;">T1562.008</td>
+            <td><span class="severity severity-critical">Critical</span></td>
+            <td>cloudtrail::ap-southeast-2</td>
+          </tr>
+          <tr>
+            <td style="font-family: monospace; font-size: 11px;">T1484.002</td>
+            <td><span class="severity severity-medium">Medium</span></td>
+            <td>iam::cross-account-role</td>
+          </tr>
+          <tr>
+            <td style="font-family: monospace; font-size: 11px;">T1531</td>
+            <td><span class="severity severity-low">Low</span></td>
+            <td>iam::test-user</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><div class="icon"></div>Technique Risk Map</div>
+      <div class="risk-grid">
+        <div class="risk-item">
+          <div class="technique-id">T1562.008</div>
+          <div class="technique-name">Disable Cloud Logs</div>
+          <div class="unmitigated">⚠ Unmitigated</div>
+        </div>
+        <div class="risk-item">
+          <div class="technique-id">T1530.A001</div>
+          <div class="technique-name">S3 Data Access</div>
+          <div class="unmitigated">⚠ Unmitigated</div>
+        </div>
+        <div class="risk-item">
+          <div class="technique-id">T1098.001</div>
+          <div class="technique-name">IAM Access Key Create</div>
+          <div class="mitigated">✓ Mitigated</div>
+        </div>
+        <div class="risk-item">
+          <div class="technique-id">T1484.002</div>
+          <div class="technique-name">Trust Policy Change</div>
+          <div class="mitigated">✓ Mitigated</div>
+        </div>
+        <div class="risk-item">
+          <div class="technique-id">T1531</div>
+          <div class="technique-name">Account Access Removal</div>
+          <div class="mitigated">✓ Mitigated</div>
+        </div>
+        <div class="risk-item">
+          <div class="technique-id">T1496</div>
+          <div class="technique-name">Resource Hijacking</div>
+          <div class="mitigated">✓ Mitigated</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><div class="icon"></div>Control Test Results</div>
+      <table>
+        <thead>
+          <tr><th>Test</th><th>Result</th><th>Last Run</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>CloudTrail Logging</td>
+            <td><span class="status status-compliant">Passed</span></td>
+            <td style="font-size: 11px; color: #94a3b8;">2 hours ago</td>
+          </tr>
+          <tr>
+            <td>GuardDuty Detector</td>
+            <td><span class="status status-compliant">Passed</span></td>
+            <td style="font-size: 11px; color: #94a3b8;">2 hours ago</td>
+          </tr>
+          <tr>
+            <td>Config Rule Eval</td>
+            <td><span class="status status-compliant">Passed</span></td>
+            <td style="font-size: 11px; color: #94a3b8;">2 hours ago</td>
+          </tr>
+          <tr>
+            <td>S3 Object Lock</td>
+            <td><span class="status status-non-compliant">Failed</span></td>
+            <td style="font-size: 11px; color: #94a3b8;">2 hours ago</td>
+          </tr>
+          <tr>
+            <td>SCP Enforcement</td>
+            <td><span class="status status-compliant">Passed</span></td>
+            <td style="font-size: 11px; color: #94a3b8;">2 hours ago</td>
+          </tr>
+          <tr>
+            <td>Evidence Retention</td>
+            <td><span class="status status-compliant">Passed</span></td>
+            <td style="font-size: 11px; color: #94a3b8;">2 hours ago</td>
+          </tr>
+          <tr>
+            <td>Bucket Discovery</td>
+            <td><span class="status status-compliant">Passed</span></td>
+            <td style="font-size: 11px; color: #94a3b8;">2 hours ago</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Recent Incidents -->
+  <div class="section">
+    <div class="section-title"><div class="icon"></div>Recent Incidents</div>
+    <table>
+      <thead>
+        <tr><th>Time</th><th>Incident ID</th><th>Type</th><th>Severity</th><th>Status</th><th>Resource</th><th>Playbook</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="font-size: 11px; color: #94a3b8;">2026-06-03 09:15 UTC</td>
+          <td style="font-family: monospace; font-size: 11px;">INC-20260603-001</td>
+          <td>Credential Compromise</td>
+          <td><span class="severity severity-critical">Critical</span></td>
+          <td><span class="status status-non-compliant">Open</span></td>
+          <td>iam::admin-user</td>
+          <td>IRP-CredCompromise</td>
+        </tr>
+        <tr>
+          <td style="font-size: 11px; color: #94a3b8;">2026-06-02 14:30 UTC</td>
+          <td style="font-family: monospace; font-size: 11px;">INC-20260602-003</td>
+          <td>Data Access</td>
+          <td><span class="severity severity-high">High</span></td>
+          <td><span class="status status-compliant">Resolved</span></td>
+          <td>s3://prod-data-bucket</td>
+          <td>IRP-DataAccess</td>
+        </tr>
+        <tr>
+          <td style="font-size: 11px; color: #94a3b8;">2026-06-01 11:00 UTC</td>
+          <td style="font-family: monospace; font-size: 11px;">INC-20260601-002</td>
+          <td>CloudTrail Tampering</td>
+          <td><span class="severity severity-high">High</span></td>
+          <td><span class="status status-compliant">Resolved</span></td>
+          <td>cloudtrail::ap-southeast-2</td>
+          <td>IRP-CredCompromise</td>
+        </tr>
+        <tr>
+          <td style="font-size: 11px; color: #94a3b8;">2026-05-28 16:45 UTC</td>
+          <td style="font-family: monospace; font-size: 11px;">INC-20260528-001</td>
+          <td>Privilege Escalation</td>
+          <td><span class="severity severity-medium">Medium</span></td>
+          <td><span class="status status-compliant">Resolved</span></td>
+          <td>iam::dev-role</td>
+          <td>IRP-CredCompromise</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+</div>
+
+<div class="footer">
+  APRA Threat Control Fabric — Demo Dashboard — Data is synthetic for demonstration purposes
+</div>
+
+</body>
+</html>
