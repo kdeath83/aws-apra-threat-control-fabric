@@ -1,6 +1,6 @@
 # AWS APRA Threat Control Fabric
 
-Threat-Aligned Compliance Control Fabric for APRA CPS 234/230 regulated AWS environments.
+Threat-Aligned Control Fabric for APRA regulated AWS customer environments.
 
 Maps the AWS Threat Technique Catalog to detective, preventive, and responsive controls with continuous validation and Security Hub integration.
 
