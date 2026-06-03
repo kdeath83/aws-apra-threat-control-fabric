@@ -1,0 +1,164 @@
+[
+  {
+    "name": "IRP-CredCompromise",
+    "incidentType": "Credential Leakage/Compromise",
+    "techniqueIds": ["T1098.001", "T1484.002", "T1531"],
+    "nistPhases": ["Detection and Analysis", "Containment, Eradication, and Recovery", "Post-Incident Activity"],
+    "awsServices": ["IAM", "CloudTrail", "GuardDuty", "Detective", "Athena", "SecurityHub"],
+    "aiEnabled": true,
+    "references": [
+      "https://github.com/aws-samples/aws-incident-response-playbooks/blob/master/playbooks/IRP-CredCompromise.md",
+      "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html",
+      "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_revoke-sessions.html"
+    ],
+    "phases": [
+      {
+        "name": "Acquire, Preserve, Document Evidence",
+        "nistPhase": "Detection and Analysis",
+        "steps": [
+          { "stepNumber": 1, "description": "Confirm IoCs from GuardDuty, Security Hub, or CloudWatch alarms", "services": ["GuardDuty", "SecurityHub", "CloudWatch"], "automated": true, "lambdaFunction": "cloudtrail-processor", "evidence": ["GuardDuty finding", "Security Hub finding"] },
+          { "stepNumber": 2, "description": "Raise incident ticket and open war room", "services": ["SNS", "EventBridge"], "automated": true, "lambdaFunction": "asff-publisher", "evidence": ["Incident ticket ID", "War room bridge"] },
+          { "stepNumber": 3, "description": "Identify compromised credentials from GuardDuty finding accessKeyDetails", "services": ["GuardDuty", "CloudTrail"], "automated": true, "lambdaFunction": "cloudtrail-processor", "evidence": ["Access Key ID", "Principal ID", "User Type"] },
+          { "stepNumber": 4, "description": "Determine compromise time from eventFirstSeen", "services": ["GuardDuty", "CloudTrail"], "automated": true, "lambdaFunction": "incident-classifier", "evidence": ["eventFirstSeen timestamp", "CloudTrail event time range"] },
+          { "stepNumber": 5, "description": "Use Amazon Detective to investigate relationships and deviations", "services": ["Detective"], "automated": false, "evidence": ["Detective graph findings", "EC2 instance profile associations"] },
+          { "stepNumber": 6, "description": "Notify stakeholders, legal, and external communication teams", "services": ["SNS", "EventBridge"], "automated": true, "lambdaFunction": "asff-publisher", "evidence": ["Stakeholder notification log"] }
+        ]
+      },
+      {
+        "name": "Contain the Incident",
+        "nistPhase": "Containment, Eradication, and Recovery",
+        "steps": [
+          { "stepNumber": 1, "description": "Disable long-term IAM user credentials", "services": ["IAM"], "automated": true, "lambdaFunction": "iam-revoke", "evidence": ["IAM credential status change", "CloudTrail UpdateAccessKey event"] },
+          { "stepNumber": 2, "description": "Revoke all current STS role sessions", "services": ["IAM", "STS"], "automated": true, "lambdaFunction": "iam-revoke", "evidence": ["RevokeSession log", "Role trust policy modification"] },
+          { "stepNumber": 3, "description": "If actor obtains new credentials, modify role trust policy to block assumption", "services": ["IAM"], "automated": true, "lambdaFunction": "iam-revoke", "evidence": ["Trust policy before/after"] },
+          { "stepNumber": 4, "description": "Verify cessation by checking CloudTrail for 30 minutes", "services": ["CloudTrail", "CloudWatch"], "automated": true, "lambdaFunction": "cloudtrail-processor", "evidence": ["CloudTrail logs post-revocation"] }
+        ]
+      },
+      {
+        "name": "Eradicate the Incident",
+        "nistPhase": "Containment, Eradication, and Recovery",
+        "steps": [
+          { "stepNumber": 1, "description": "Query CloudTrail via Athena for all API actions by compromised credentials post-compromise", "services": ["CloudTrail", "Athena"], "automated": false, "evidence": ["Athena query results", "Complete API action list"] },
+          { "stepNumber": 2, "description": "Identify resources created, modified, deleted, or accessed (S3 GetObject, EC2 RunInstances, etc.)", "services": ["CloudTrail", "Athena", "Config"], "automated": false, "evidence": ["Resource inventory", "Data access log"] },
+          { "stepNumber": 3, "description": "Check for IAM resources created as footholds (CreateUser, CreateRole, AssumeRole, etc.)", "services": ["IAM", "CloudTrail"], "automated": true, "lambdaFunction": "cloudtrail-processor", "evidence": ["IAM resource creation events", "Cross-account AssumeRole calls"] },
+          { "stepNumber": 4, "description": "Delete all resources created by compromised credentials post-compromise", "services": ["CloudTrail", "Config"], "automated": false, "evidence": ["Resource deletion confirmations", "Config timeline"] }
+        ]
+      },
+      {
+        "name": "Recover and Post-Incident",
+        "nistPhase": "Post-Incident Activity",
+        "steps": [
+          { "stepNumber": 1, "description": "Restore deleted/modified resources from backups if needed", "services": ["S3", "RDS", "EBS"], "automated": false, "evidence": ["Backup restoration logs"] },
+          { "stepNumber": 2, "description": "Rotate all remaining credentials and enforce MFA", "services": ["IAM", "Organizations"], "automated": false, "evidence": ["Credential rotation log", "MFA enrollment status"] },
+          { "stepNumber": 3, "description": "Conduct post-mortem and update playbooks", "services": ["S3", "Athena"], "automated": false, "evidence": ["Post-mortem document", "Playbook revision"] },
+          { "stepNumber": 4, "description": "Game Day test the updated playbook", "services": ["CloudTrail", "GuardDuty"], "automated": false, "evidence": ["Game Day results", "Gap analysis"] }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "IRP-DataAccess",
+    "incidentType": "Unintended access to an Amazon S3 bucket",
+    "techniqueIds": ["T1530.A001", "T1580"],
+    "nistPhases": ["Detection and Analysis", "Containment, Eradication, and Recovery", "Post-Incident Activity"],
+    "awsServices": ["S3", "IAM", "CloudTrail", "Macie", "AccessAnalyzer", "Athena", "Config", "SecurityHub"],
+    "aiEnabled": true,
+    "references": [
+      "https://github.com/aws-samples/aws-incident-response-playbooks/blob/master/playbooks/IRP-DataAccess.md",
+      "https://docs.aws.amazon.com/IAM/latest/UserGuide/what-is-access-analyzer.html",
+      "https://docs.aws.amazon.com/athena/latest/ug/cloudtrail-logs.html"
+    ],
+    "phases": [
+      {
+        "name": "Acquire, Preserve, Document Evidence",
+        "nistPhase": "Detection and Analysis",
+        "steps": [
+          { "stepNumber": 1, "description": "Use IAM Access Analyzer to identify overly permissive S3 bucket or IAM role trust policies", "services": ["AccessAnalyzer"], "automated": false, "evidence": ["Access Analyzer findings", "Public access findings"] },
+          { "stepNumber": 2, "description": "Query CloudTrail via Athena for recent bucket configuration changes (bucket policy, ACLs, Block Public Access)", "services": ["CloudTrail", "Athena"], "automated": false, "evidence": ["Athena query results", "Bucket policy change timeline"] },
+          { "stepNumber": 3, "description": "Use Amazon Macie to identify publicly accessible or shared buckets across Organization", "services": ["Macie"], "automated": false, "evidence": ["Macie summary report", "Public/Shared bucket list"] },
+          { "stepNumber": 4, "description": "Query CloudTrail Data Events for specific file access and principal identity", "services": ["CloudTrail", "Athena"], "automated": false, "evidence": ["Data event query results", "Principal identity"] },
+          { "stepNumber": 5, "description": "Classify data sensitivity (use CMDB or data classification document)", "services": ["Macie", "Config"], "automated": false, "evidence": ["Data classification record", "CMDB entry"] }
+        ]
+      },
+      {
+        "name": "Contain the Incident",
+        "nistPhase": "Containment, Eradication, and Recovery",
+        "steps": [
+          { "stepNumber": 1, "description": "Revoke bucket policies and ACLs granting unintended access", "services": ["S3", "IAM"], "automated": true, "lambdaFunction": "s3-isolate", "evidence": ["Bucket policy before/after", "ACL change log"] },
+          { "stepNumber": 2, "description": "Enable S3 Block Public Access at account and bucket level", "services": ["S3"], "automated": true, "lambdaFunction": "s3-isolate", "evidence": ["Block Public Access settings"] },
+          { "stepNumber": 3, "description": "Revoke presigned URLs and active sessions if applicable", "services": ["S3", "STS"], "automated": true, "lambdaFunction": "iam-revoke", "evidence": ["URL revocation log", "Session termination log"] }
+        ]
+      },
+      {
+        "name": "Eradicate and Recover",
+        "nistPhase": "Containment, Eradication, and Recovery",
+        "steps": [
+          { "stepNumber": 1, "description": "Delete unauthorized data copies or exfiltrated objects if tracked", "services": ["S3", "CloudTrail"], "automated": false, "evidence": ["Object deletion log", "CloudTrail data events"] },
+          { "stepNumber": 2, "description": "Restore data from versioned backups or S3 Object Lock protected versions", "services": ["S3", "RDS"], "automated": false, "evidence": ["Backup restoration log", "Version recovery confirmation"] }
+        ]
+      },
+      {
+        "name": "Post-Incident Activity",
+        "nistPhase": "Post-Incident Activity",
+        "steps": [
+          { "stepNumber": 1, "description": "Update bucket policies and enforce least-privilege via IAM Access Analyzer", "services": ["IAM", "AccessAnalyzer"], "automated": false, "evidence": ["IAM Access Analyzer review", "Least-privilege policy document"] },
+          { "stepNumber": 2, "description": "Enable CloudTrail Data Events for all S3 buckets", "services": ["CloudTrail", "S3"], "automated": true, "lambdaFunction": "cloudtrail-processor", "evidence": ["CloudTrail event selector config"] },
+          { "stepNumber": 3, "description": "Enable GuardDuty S3 Protection and Malware Protection", "services": ["GuardDuty"], "automated": false, "evidence": ["GuardDuty detector config"] },
+          { "stepNumber": 4, "description": "Post-mortem and update playbook", "services": ["S3", "Athena"], "automated": false, "evidence": ["Post-mortem document", "Updated playbook"] }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "IRP-Ransomware",
+    "incidentType": "Ransomware",
+    "techniqueIds": ["T1496"],
+    "nistPhases": ["Detection and Analysis", "Containment, Eradication, and Recovery", "Post-Incident Activity"],
+    "awsServices": ["EC2", "EBS", "S3", "RDS", "Detective", "CloudWatch", "GuardDuty", "Backup"],
+    "aiEnabled": true,
+    "references": [
+      "https://github.com/aws-samples/aws-incident-response-playbooks/blob/master/playbooks/IRP-Ransomware.md",
+      "https://aws.amazon.com/detective/getting-started/",
+      "https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html"
+    ],
+    "phases": [
+      {
+        "name": "Acquire, Preserve, Document Evidence",
+        "nistPhase": "Detection and Analysis",
+        "steps": [
+          { "stepNumber": 1, "description": "Confirm EC2 instance inaccessibility or network reachability issues", "services": ["EC2", "CloudWatch"], "automated": true, "lambdaFunction": "cloudtrail-processor", "evidence": ["CloudWatch metrics", "System status checks"] },
+          { "stepNumber": 2, "description": "Use Amazon Detective to identify deviations from baseline behavior", "services": ["Detective"], "automated": false, "evidence": ["Detective time-based analysis", "Baseline comparison"] },
+          { "stepNumber": 3, "description": "Determine data classification and scope of impact", "services": ["Macie", "Config"], "automated": false, "evidence": ["Data classification records", "Resource inventory"] },
+          { "stepNumber": 4, "description": "Document ransom demand and communication channel", "services": ["S3", "SNS"], "automated": false, "evidence": ["Ransom demand screenshot", "Communication log"] }
+        ]
+      },
+      {
+        "name": "Contain the Incident",
+        "nistPhase": "Containment, Eradication, and Recovery",
+        "steps": [
+          { "stepNumber": 1, "description": "Isolate affected EC2 instances (modify security groups, remove from ASG)", "services": ["EC2", "AutoScaling"], "automated": true, "lambdaFunction": "vpc-isolate", "evidence": ["Security group changes", "ASG detachment log"] },
+          { "stepNumber": 2, "description": "Snapshot affected EBS volumes before any recovery action", "services": ["EBS", "S3"], "automated": false, "evidence": ["EBS snapshot IDs", "Snapshot timestamps"] },
+          { "stepNumber": 3, "description": "Revoke IAM credentials that may have launched the ransomware", "services": ["IAM", "STS"], "automated": true, "lambdaFunction": "iam-revoke", "evidence": ["Credential revocation log"] }
+        ]
+      },
+      {
+        "name": "Eradicate and Recover",
+        "nistPhase": "Containment, Eradication, and Recovery",
+        "steps": [
+          { "stepNumber": 1, "description": "Terminate compromised instances and delete encrypted volumes", "services": ["EC2", "EBS"], "automated": false, "evidence": ["Instance termination log", "Volume deletion log"] },
+          { "stepNumber": 2, "description": "Restore from AWS Backup or RDS snapshots to clean instances", "services": ["Backup", "RDS", "EC2"], "automated": false, "evidence": ["Backup restore job log", "RDS point-in-time recovery log"] },
+          { "stepNumber": 3, "description": "Verify restored data is clean (scan with GuardDuty Malware Protection)", "services": ["GuardDuty"], "automated": false, "evidence": ["Malware scan results", "GuardDuty Malware findings"] }
+        ]
+      },
+      {
+        "name": "Post-Incident Activity",
+        "nistPhase": "Post-Incident Activity",
+        "steps": [
+          { "stepNumber": 1, "description": "Report to law enforcement if required by jurisdiction", "services": ["S3", "SNS"], "automated": false, "evidence": ["Law enforcement report", "Case number"] },
+          { "stepNumber": 2, "description": "Update backup policies with air-gapped (Object Lock) requirements", "services": ["Backup", "S3"], "automated": false, "evidence": ["Backup policy update", "Object Lock configuration"] },
+          { "stepNumber": 3, "description": "Post-mortem and Game Day test", "services": ["CloudTrail", "GuardDuty"], "automated": false, "evidence": ["Post-mortem document", "Game Day results"] }
+        ]
+      }
+    ]
+  }
+]

@@ -1,0 +1,186 @@
+[
+  {
+    "id": "T1562.008",
+    "name": "Disable Cloud Logs",
+    "tactic": "Defense Evasion",
+    "isAwsSpecific": true,
+    "cloudTrailEvents": [
+      "cloudtrail:StopLogging",
+      "cloudtrail:DeleteTrail",
+      "cloudtrail:UpdateTrail",
+      "cloudtrail:PutEventSelectors",
+      "cloudwatch:DeleteAlarms"
+    ],
+    "awsServices": ["CloudTrail", "CloudWatch", "Config"],
+    "apraControls": [
+      "CPS234.24",
+      "CPS234.27",
+      "CPS230.12"
+    ],
+    "severity": "CRITICAL",
+    "description": "Threat actor disables or modifies cloud logging capabilities to limit data collection and avoid detection.",
+    "detection": "Monitor CloudTrail for StopLogging, DeleteTrail, UpdateTrail. GuardDuty IAMUser/CloudTrailLoggingDisabled finding.",
+    "mitigation": "Service Control Policies to deny log tampering. Multi-region CloudTrail with log file validation. AWS Config custom remediation rule."
+  },
+  {
+    "id": "T1562.007",
+    "name": "Disable or Modify Cloud Firewall",
+    "tactic": "Defense Evasion",
+    "isAwsSpecific": true,
+    "cloudTrailEvents": [
+      "ec2:DeleteSecurityGroup",
+      "ec2:RevokeSecurityGroupIngress",
+      "ec2:RevokeSecurityGroupEgress",
+      "wafv2:DeleteWebACL",
+      "shield:DeleteProtection"
+    ],
+    "awsServices": ["EC2", "WAF", "Shield", "VPC"],
+    "apraControls": [
+      "CPS234.25",
+      "CPS234.27",
+      "CPS234.28"
+    ],
+    "severity": "HIGH",
+    "description": "Threat actor disables or modifies cloud firewall rules to allow unauthorized access.",
+    "detection": "Monitor for security group modifications, WAF rule deletions. VPC Flow Logs anomaly detection.",
+    "mitigation": "AWS Config rules for overly permissive security groups. SCPs to deny security group deletion in production."
+  },
+  {
+    "id": "T1530.A001",
+    "name": "S3 Object Collection",
+    "tactic": "Collection",
+    "isAwsSpecific": true,
+    "cloudTrailEvents": [
+      "s3:GetObject",
+      "s3:ListBucket",
+      "s3:CreatePresignedUrl"
+    ],
+    "awsServices": ["S3"],
+    "apraControls": [
+      "CPS234.29",
+      "CPS234.27",
+      "CPS234.28"
+    ],
+    "severity": "HIGH",
+    "description": "Threat actor exfiltrates data from S3 buckets using direct API calls or presigned URLs.",
+    "detection": "S3 data event logging in CloudTrail. GuardDuty Exfiltration:S3/MaliciousIPCaller. Monitor presigned URL generation.",
+    "mitigation": "Least-privilege S3 bucket policies. IAM Access Analyzer for public access. S3 Block Public Access settings."
+  },
+  {
+    "id": "T1098.001",
+    "name": "Additional Cloud Credentials",
+    "tactic": "Persistence",
+    "isAwsSpecific": false,
+    "cloudTrailEvents": [
+      "iam:CreateAccessKey",
+      "iam:UpdateAccessKey",
+      "iam:CreateUser",
+      "sts:GetFederationToken",
+      "sts:GetSessionToken",
+      "ec2:ImportKeyPair",
+      "ec2:CreateKeyPair"
+    ],
+    "awsServices": ["IAM", "EC2", "STS"],
+    "apraControls": [
+      "CPS234.26",
+      "CPS234.25",
+      "CPS234.27"
+    ],
+    "severity": "HIGH",
+    "description": "Threat actor creates additional credentials to maintain persistent access to compromised resources.",
+    "detection": "CloudTrail for CreateAccessKey, ImportKeyPair. GuardDuty anomalous IAM behavior. Credential usage from unexpected IPs.",
+    "mitigation": "SCPs to limit IAM user creation. Automated credential rotation. Maximum session duration enforcement."
+  },
+  {
+    "id": "T1484.002",
+    "name": "Trust Modification",
+    "tactic": "Privilege Escalation",
+    "isAwsSpecific": true,
+    "cloudTrailEvents": [
+      "iam:CreateOpenIDConnectProvider",
+      "iam:CreateSAMLProvider",
+      "iam:UpdateAssumeRolePolicy",
+      "iam:CreateRole",
+      "sso:StartSSO"
+    ],
+    "awsServices": ["IAM", "IAM Identity Center", "Organizations"],
+    "apraControls": [
+      "CPS234.26",
+      "CPS234.25",
+      "CPS234.27"
+    ],
+    "severity": "CRITICAL",
+    "description": "Threat actor modifies trust relationships to escalate privileges or establish persistent access across organization accounts.",
+    "detection": "CloudTrail for CreateOpenIDConnectProvider, CreateSAMLProvider. Monitor for new SSO/IdP events in accounts without prior IdP.",
+    "mitigation": "SCPs to deny identity provider creation. Regular IAM Access Analyzer reviews. MFA enforcement for IAM actions."
+  },
+  {
+    "id": "T1531",
+    "name": "Account Access Removal",
+    "tactic": "Impact",
+    "isAwsSpecific": true,
+    "cloudTrailEvents": [
+      "iam:DeleteUser",
+      "iam:DeleteRole",
+      "iam:DeleteAccessKey",
+      "iam:DeleteLoginProfile"
+    ],
+    "awsServices": ["IAM"],
+    "apraControls": [
+      "CPS234.28",
+      "CPS234.24",
+      "CPS234.30"
+    ],
+    "severity": "CRITICAL",
+    "description": "Threat actor deletes legitimate IAM users and roles to impede incident response and recovery.",
+    "detection": "CloudTrail for DeleteUser, DeleteRole. CloudWatch metric filters. GuardDuty for IAM anomalous behavior.",
+    "mitigation": "SCPs to deny IAM user deletion in production. Backup IAM policies to S3. Break-glass emergency access procedures."
+  },
+  {
+    "id": "T1496",
+    "name": "Data Destruction",
+    "tactic": "Impact",
+    "isAwsSpecific": false,
+    "cloudTrailEvents": [
+      "s3:DeleteBucket",
+      "s3:DeleteObject",
+      "rds:DeleteDBInstance",
+      "rds:DeleteDBSnapshot",
+      "ec2:DeleteSnapshot",
+      "ec2:DeregisterImage",
+      "ebs:DeleteVolume"
+    ],
+    "awsServices": ["S3", "RDS", "EC2", "EBS"],
+    "apraControls": [
+      "CPS234.29",
+      "CPS234.28",
+      "CPS234.30"
+    ],
+    "severity": "CRITICAL",
+    "description": "Threat actor destroys data to disrupt business operations and impede recovery.",
+    "detection": "CloudTrail for deletion events. S3 Object Lock violation attempts. RDS snapshot deletion alerts.",
+    "mitigation": "S3 Object Lock (compliance mode). RDS snapshot retention policies. SCPs to deny deletion in production."
+  },
+  {
+    "id": "T1580",
+    "name": "Cloud Storage Discovery",
+    "tactic": "Discovery",
+    "isAwsSpecific": false,
+    "cloudTrailEvents": [
+      "s3:ListBuckets",
+      "s3:ListObjects",
+      "s3:GetBucketLocation",
+      "s3:GetBucketPolicy",
+      "s3:GetBucketAcl"
+    ],
+    "awsServices": ["S3"],
+    "apraControls": [
+      "CPS234.27",
+      "CPS234.29"
+    ],
+    "severity": "MEDIUM",
+    "description": "Threat actor discovers cloud storage buckets and objects to identify targets for exfiltration.",
+    "detection": "CloudTrail for ListBuckets from unexpected IPs. GuardDuty for S3 discovery from malicious IPs.",
+    "mitigation": "S3 Block Public Access. Bucket policies restrict ListBuckets. VPC endpoints for S3 with endpoint policies."
+  }
+]

@@ -1,0 +1,321 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: |
+  One-Click Deploy for APRA Threat Control Fabric.
+  Creates a CodeBuild project that bootstraps the AWS account and deploys the CDK stack.
+  Prerequisites: GitHub repo URL, AWS account with admin privileges.
+
+Parameters:
+  GitHubRepoUrl:
+    Type: String
+    Description: GitHub repository URL (e.g., https://github.com/your-org/aws-apra-threat-control-fabric.git)
+    Default: https://github.com/your-org/aws-apra-threat-control-fabric.git
+  GitHubToken:
+    Type: String
+    NoEcho: true
+    Description: GitHub personal access token for private repos (leave empty for public)
+    Default: ''
+  DeployRegion:
+    Type: String
+    Description: AWS region to deploy into
+    Default: ap-southeast-2
+    AllowedValues:
+      - ap-southeast-2
+      - ap-southeast-1
+      - ap-northeast-1
+      - ap-south-1
+      - eu-west-1
+      - eu-west-2
+      - us-east-1
+      - us-east-2
+      - us-west-2
+  EnableGuardDuty:
+    Type: String
+    Description: Enable GuardDuty detector
+    Default: 'true'
+    AllowedValues:
+      - 'true'
+      - 'false'
+  EnableAutoResponse:
+    Type: String
+    Description: Enable automated incident response (requires approval)
+    Default: 'false'
+    AllowedValues:
+      - 'true'
+      - 'false'
+  AutoResponseThreshold:
+    Type: String
+    Description: Minimum severity for auto-response
+    Default: HIGH
+    AllowedValues:
+      - CRITICAL
+      - HIGH
+      - MEDIUM
+  EvidenceRetentionDays:
+    Type: Number
+    Description: Evidence retention period in days (default 7 years)
+    Default: 2555
+  OrganizationId:
+    Type: String
+    Description: AWS Organization ID for SCPs (optional)
+    Default: ''
+  TargetAccountIds:
+    Type: String
+    Description: Comma-separated account IDs for multi-account (optional)
+    Default: ''
+
+Conditions:
+  HasGitHubToken: !Not [!Equals [!Ref GitHubToken, '']]
+  HasOrganizationId: !Not [!Equals [!Ref OrganizationId, '']]
+  HasTargetAccounts: !Not [!Equals [!Ref TargetAccountIds, '']]
+
+Resources:
+  # S3 bucket for CodeBuild artifacts
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    Properties:
+      BucketName: !Sub apra-tcf-artifacts-${AWS::AccountId}-${DeployRegion}
+      LifecycleConfiguration:
+        Rules:
+          - Id: DeleteOldArtifacts
+            Status: Enabled
+            ExpirationInDays: 30
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # IAM role for CodeBuild
+  CodeBuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub apra-tcf-deploy-role-${DeployRegion}
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/PowerUserAccess
+        - arn:aws:iam::aws:policy/IAMFullAccess
+      Policies:
+        - PolicyName: CloudFormationAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - cloudformation:*
+                Resource: '*'
+        - PolicyName: S3ArtifactAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:GetObjectVersion
+                Resource: !Sub ${ArtifactBucket.Arn}/*
+        - PolicyName: SecurityHubAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - securityhub:*
+                Resource: '*'
+        - PolicyName: GuardDutyAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - guardduty:*
+                Resource: '*'
+        - PolicyName: ConfigAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - config:*
+                Resource: '*'
+        - PolicyName: OrganizationsAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - organizations:DescribeOrganization
+                  - organizations:ListRoots
+                  - organizations:ListOrganizationalUnitsForParent
+                Resource: '*'
+
+  # CodeBuild project
+  DeployProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub apra-tcf-deploy-${DeployRegion}
+      Description: Deploys the APRA Threat Control Fabric CDK stack
+      ServiceRole: !GetAtt CodeBuildRole.Arn
+      Artifacts:
+        Type: S3
+        Location: !Ref ArtifactBucket
+        Path: build
+        Name: output
+        Packaging: NONE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_MEDIUM
+        Image: aws/codebuild/standard:7.0
+        EnvironmentVariables:
+          - Name: CDK_DEFAULT_REGION
+            Value: !Ref DeployRegion
+          - Name: CDK_DEFAULT_ACCOUNT
+            Value: !Ref AWS::AccountId
+          - Name: ENABLE_GUARDDUTY
+            Value: !Ref EnableGuardDuty
+          - Name: ENABLE_AUTO_RESPONSE
+            Value: !Ref EnableAutoResponse
+          - Name: AUTO_RESPONSE_THRESHOLD
+            Value: !Ref AutoResponseThreshold
+          - Name: EVIDENCE_RETENTION_DAYS
+            Value: !Ref EvidenceRetentionDays
+          - Name: ORGANIZATION_ID
+            Value: !Ref OrganizationId
+          - Name: TARGET_ACCOUNT_IDS
+            Value: !Ref TargetAccountIds
+          - Name: GITHUB_REPO_URL
+            Value: !Ref GitHubRepoUrl
+          - Name: GITHUB_TOKEN
+            Value: !Ref GitHubToken
+      Source:
+        Type: GITHUB
+        Location: !Ref GitHubRepoUrl
+        BuildSpec: |
+          version: 0.2
+          phases:
+            install:
+              runtime-versions:
+                nodejs: 20
+              commands:
+                - npm install -g aws-cdk
+                - npm install
+            pre_build:
+              commands:
+                - echo "Bootstrapping CDK..."
+                - cdk bootstrap aws://${CDK_DEFAULT_ACCOUNT}/${CDK_DEFAULT_REGION}
+            build:
+              commands:
+                - echo "Building CDK stack..."
+                - npm run build
+                - echo "Synthesizing..."
+                - cdk synth
+            post_build:
+              commands:
+                - echo "Deploying stack..."
+                - cdk deploy --require-approval never ApraThreatControlFabric
+          artifacts:
+            files:
+              - cdk.out/**
+            base-directory: .
+      TimeoutInMinutes: 60
+      Triggers:
+        Webhook: false
+        FilterGroups: []
+
+  # Lambda to trigger CodeBuild on stack creation
+  TriggerBuildLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub apra-tcf-trigger-role-${DeployRegion}
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: CodeBuildAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - codebuild:StartBuild
+                Resource: !GetAtt DeployProject.Arn
+
+  TriggerBuildLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub apra-tcf-trigger-${DeployRegion}
+      Runtime: nodejs20.x
+      Handler: index.handler
+      Role: !GetAtt TriggerBuildLambdaRole.Arn
+      Timeout: 60
+      Code:
+        ZipFile: |
+          const { CodeBuildClient, StartBuildCommand } = require('@aws-sdk/client-codebuild');
+          const client = new CodeBuildClient();
+          exports.handler = async (event) => {
+            const projectName = process.env.PROJECT_NAME;
+            try {
+              const command = new StartBuildCommand({ projectName });
+              const response = await client.send(command);
+              return {
+                statusCode: 200,
+                body: JSON.stringify({
+                  message: 'Build started successfully',
+                  buildId: response.build.id,
+                  buildStatus: response.build.buildStatus
+                })
+              };
+            } catch (error) {
+              console.error('Error starting build:', error);
+              return {
+                statusCode: 500,
+                body: JSON.stringify({ error: error.message })
+              };
+            }
+          };
+      Environment:
+        Variables:
+          PROJECT_NAME: !Ref DeployProject
+
+  # Custom resource to trigger the build
+  TriggerBuildCustomResource:
+    Type: Custom::TriggerBuild
+    DependsOn: DeployProject
+    Properties:
+      ServiceToken: !GetAtt TriggerBuildLambda.Arn
+
+  # CloudWatch log group for the trigger
+  TriggerBuildLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/apra-tcf-trigger-${DeployRegion}
+      RetentionInDays: 7
+
+Outputs:
+  BuildProjectName:
+    Description: CodeBuild project name
+    Value: !Ref DeployProject
+  BuildProjectArn:
+    Description: CodeBuild project ARN
+    Value: !GetAtt DeployProject.Arn
+  ArtifactBucket:
+    Description: S3 bucket for build artifacts
+    Value: !Ref ArtifactBucket
+  Dashboard:
+    Description: Check CodeBuild console for deployment status
+    Value: !Sub https://${DeployRegion}.console.aws.amazon.com/codesuite/codebuild/projects/${DeployProject}
+  GitHubRepo:
+    Description: GitHub repository URL
+    Value: !Ref GitHubRepoUrl

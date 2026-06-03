@@ -1,0 +1,223 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: |
+  CDK Bootstrap for APRA Threat Control Fabric.
+  Creates the CDK Toolkit stack with S3 bucket, IAM roles, ECR repo, and KMS key.
+  This is required before deploying the main CDK stack.
+
+Parameters:
+  BootstrapQualifier:
+    Type: String
+    Description: CDK bootstrap qualifier (used for multi-account)
+    Default: hnb659fds
+  DeployRegion:
+    Type: String
+    Description: AWS region
+    Default: ap-southeast-2
+
+Resources:
+  # S3 bucket for CDK assets
+  CdkAssetsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    Properties:
+      BucketName: !Sub cdk-${BootstrapQualifier}-assets-${AWS::AccountId}-${DeployRegion}
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+            BucketKeyEnabled: true
+
+  # IAM role for CDK deploy
+  CdkDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub cdk-${BootstrapQualifier}-deploy-role-${AWS::AccountId}-${DeployRegion}
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref AWS::AccountId
+            Action: sts:AssumeRole
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AdministratorAccess
+      Policies:
+        - PolicyName: CloudFormationDeploy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - cloudformation:*
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - s3:*
+                Resource:
+                  - !GetAtt CdkAssetsBucket.Arn
+                  - !Sub ${CdkAssetsBucket.Arn}/*
+
+  # IAM role for CDK lookup
+  CdkLookupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub cdk-${BootstrapQualifier}-lookup-role-${AWS::AccountId}-${DeployRegion}
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref AWS::AccountId
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/ReadOnlyAccess
+
+  # IAM role for CDK file publishing
+  CdkFilePublishingRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub cdk-${BootstrapQualifier}-file-publishing-role-${AWS::AccountId}-${DeployRegion}
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref AWS::AccountId
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: AssetPublishing
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:AbortMultipartUpload
+                Resource:
+                  - !Sub ${CdkAssetsBucket.Arn}/*
+
+  # IAM role for CDK image publishing
+  CdkImagePublishingRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub cdk-${BootstrapQualifier}-image-publishing-role-${AWS::AccountId}-${DeployRegion}
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref AWS::AccountId
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ImagePublishing
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                Resource: '*'
+
+  # ECR repository for container images
+  CdkAssetsRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub cdk-${BootstrapQualifier}/container-assets
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: IMMUTABLE
+      EncryptionConfiguration:
+        EncryptionType: KMS
+
+  # KMS key for CDK assets
+  CdkAssetsKey:
+    Type: AWS::KMS::Key
+    Properties:
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub arn:aws:iam::${AWS::AccountId}:root
+            Action: kms:*
+            Resource: '*'
+          - Effect: Allow
+            Principal:
+              Service: cloudformation.amazonaws.com
+            Action:
+              - kms:Encrypt
+              - kms:Decrypt
+              - kms:GenerateDataKey*
+              - kms:DescribeKey
+            Resource: '*'
+
+  # KMS key alias
+  CdkAssetsKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub alias/cdk-${BootstrapQualifier}-assets-key
+      TargetKeyId: !Ref CdkAssetsKey
+
+  # SSM parameters for CDK context
+  CdkBootstrapVersion:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /cdk-bootstrap/${BootstrapQualifier}/version
+      Type: String
+      Value: '20'
+      Description: CDK bootstrap version
+
+  # SSM parameter for deploy role
+  CdkDeployRoleArn:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /cdk-bootstrap/${BootstrapQualifier}/deploy-role-arn
+      Type: String
+      Value: !GetAtt CdkDeployRole.Arn
+      Description: CDK deploy role ARN
+
+Outputs:
+  BootstrapBucket:
+    Description: CDK bootstrap S3 bucket
+    Value: !Ref CdkAssetsBucket
+  BootstrapBucketArn:
+    Description: CDK bootstrap S3 bucket ARN
+    Value: !GetAtt CdkAssetsBucket.Arn
+  DeployRoleArn:
+    Description: CDK deploy role ARN
+    Value: !GetAtt CdkDeployRole.Arn
+  LookupRoleArn:
+    Description: CDK lookup role ARN
+    Value: !GetAtt CdkLookupRole.Arn
+  FilePublishingRoleArn:
+    Description: CDK file publishing role ARN
+    Value: !GetAtt CdkFilePublishingRole.Arn
+  ImagePublishingRoleArn:
+    Description: CDK image publishing role ARN
+    Value: !GetAtt CdkImagePublishingRole.Arn
+  EcrRepositoryUri:
+    Description: ECR repository URI
+    Value: !Sub ${AWS::AccountId}.dkr.ecr.${DeployRegion}.amazonaws.com/${CdkAssetsRepository}
+  KmsKeyArn:
+    Description: CDK assets KMS key ARN
+    Value: !GetAtt CdkAssetsKey.Arn
